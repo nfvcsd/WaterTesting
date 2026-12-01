@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 SAMPLE_DATALOG = Path(__file__).parent / "fixtures" / "cl17sc_sample.xml"
+SAMPLE_READINGS = 11567
+
+# split_sample cuts the sample's readings into [:FIRST_PART_END] and
+# [SECOND_PART_START:], so the two files share OVERLAP readings, the way
+# consecutive exports from the analyzer overlap.
+FIRST_PART_END = 6000
+SECOND_PART_START = 5500
+OVERLAP = FIRST_PART_END - SECOND_PART_START
 
 HEADER_ENTRY = """
   <Entry>
@@ -49,3 +58,23 @@ def write_datalog(tmp_path: Path) -> Callable[..., Path]:
         return path
 
     return _write
+
+
+@pytest.fixture
+def split_sample(tmp_path: Path) -> tuple[Path, Path]:
+    """The sample export as two overlapping files, like consecutive exports."""
+    text = SAMPLE_DATALOG.read_text(encoding="latin-1")
+    body_start = text.index("<Entry>")
+    prefix = text[:body_start]  # XML declaration and <DeviceInfo> lines
+    header, *readings = re.findall(r"<Entry>.*?</Entry>", text[body_start:], re.DOTALL)
+
+    def write(name: str, chunk: list[str]) -> Path:
+        path = tmp_path / name
+        body = "\n".join([header, *chunk])
+        path.write_text(f"{prefix}{body}\n</Datalog>\n", encoding="latin-1")
+        return path
+
+    return (
+        write("first.xml", readings[:FIRST_PART_END]),
+        write("second.xml", readings[SECOND_PART_START:]),
+    )

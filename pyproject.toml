@@ -1,6 +1,6 @@
 [project]
 name = "water-report"
-version = "2.1.0"
+version = "2.2.0"
 description = "Daily free chlorine and flow reports from Hach CL17sc datalog exports"
 readme = "README.md"
 license = "MIT"

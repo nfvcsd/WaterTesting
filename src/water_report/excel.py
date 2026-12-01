@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -20,7 +21,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from water_report import __version__
 from water_report.parse import Datalog
-from water_report.summarize import DailySummary, Stats
+from water_report.summarize import DailySummary, Stats, days_without_readings
 
 SUMMARY_SHEET = "Daily Summary"
 ABOUT_SHEET = "About"
@@ -67,7 +68,7 @@ FLOW_MEAN_COL = 6
 def build_workbook(
     datalog: Datalog,
     summaries: list[DailySummary],
-    source_name: str,
+    sources: Sequence[str],
     min_chlorine: float | None = None,
 ) -> Workbook:
     """Create the report workbook: a daily summary sheet with charts, plus an About sheet."""
@@ -81,7 +82,7 @@ def build_workbook(
     _write_summary_table(summary_sheet, summaries, min_chlorine)
     _add_charts(summary_sheet, last_row=len(summaries) + 1)
     _write_about_sheet(
-        workbook.create_sheet(ABOUT_SHEET), datalog, summaries, source_name, min_chlorine
+        workbook.create_sheet(ABOUT_SHEET), datalog, summaries, sources, min_chlorine
     )
     return workbook
 
@@ -239,21 +240,23 @@ def _write_about_sheet(
     sheet: Worksheet,
     datalog: Datalog,
     summaries: list[DailySummary],
-    source_name: str,
+    sources: Sequence[str],
     min_chlorine: float | None,
 ) -> None:
     info = datalog.device_info
     first, last = datalog.readings[0].timestamp, datalog.readings[-1].timestamp
     rows = [
-        ("Source file", source_name),
+        ("Source files" if len(sources) > 1 else "Source file", "\n".join(sources)),
         ("Device", info.get("Device Name", "")),
         ("Location", info.get("Device Location", "")),
         ("Serial number", info.get("Serial Number", "")),
         ("First reading", first),
         ("Last reading", last),
         ("Days", len(summaries)),
+        ("Days with no readings", days_without_readings(summaries)),
         ("Readings", len(datalog.readings)),
         ("Skipped entries", datalog.skipped_entries),
+        ("Overlapping readings counted once", datalog.duplicate_readings),
         ("Minimum free Cl2 (mg/L)", "not set" if min_chlorine is None else min_chlorine),
         ("Generated", datetime.now().replace(microsecond=0)),
         ("Generator", f"water-report {__version__}"),

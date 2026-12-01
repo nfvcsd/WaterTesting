@@ -49,6 +49,14 @@ def summarize_by_day(
     return [_summarize_day(day, by_day[day], min_chlorine) for day in sorted(by_day)]
 
 
+def days_without_readings(summaries: list[DailySummary]) -> int:
+    """Days between the first and last summary that have no readings at all."""
+    if not summaries:
+        return 0
+    span = (summaries[-1].day - summaries[0].day).days + 1
+    return span - len(summaries)
+
+
 def _summarize_day(
     day: date,
     readings: list[Reading],

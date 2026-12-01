@@ -24,7 +24,7 @@ def three_day_datalog(write_datalog):
 def save_and_reload(tmp_path, datalog, min_chlorine=None):
     summaries = summarize_by_day(datalog.readings, min_chlorine=min_chlorine)
     path = tmp_path / "report.xlsx"
-    build_workbook(datalog, summaries, "datalog.xml", min_chlorine).save(path)
+    build_workbook(datalog, summaries, ["datalog.xml"], min_chlorine).save(path)
     return load_workbook(path)
 
 
@@ -41,7 +41,7 @@ def test_summary_table_starts_right_under_header(tmp_path, three_day_datalog):
 
 def test_one_chart_per_measure_covering_every_day(tmp_path, three_day_datalog):
     workbook = build_workbook(
-        three_day_datalog, summarize_by_day(three_day_datalog.readings), "datalog.xml"
+        three_day_datalog, summarize_by_day(three_day_datalog.readings), ["datalog.xml"]
     )
     chlorine_chart, flow_chart = workbook[SUMMARY_SHEET]._charts
 
@@ -55,7 +55,7 @@ def test_one_chart_per_measure_covering_every_day(tmp_path, three_day_datalog):
 def test_titles_and_legend_do_not_overlay_the_plot(three_day_datalog):
     """Excel draws these over the plot area unless overlay is explicitly off."""
     workbook = build_workbook(
-        three_day_datalog, summarize_by_day(three_day_datalog.readings), "datalog.xml"
+        three_day_datalog, summarize_by_day(three_day_datalog.readings), ["datalog.xml"]
     )
     for chart in workbook[SUMMARY_SHEET]._charts:
         assert chart.title.overlay is False
@@ -86,8 +86,18 @@ def test_about_sheet_records_source(tmp_path, three_day_datalog):
     assert values["Location"] == "TEST SITE"
     assert values["Readings"] == 4
     assert values["Days"] == 3
+    assert values["Days with no readings"] == 0
+    assert values["Overlapping readings counted once"] == 0
+
+
+def test_about_sheet_lists_every_source(three_day_datalog):
+    summaries = summarize_by_day(three_day_datalog.readings)
+    about = build_workbook(three_day_datalog, summaries, ["a.xml", "b.xml"])[ABOUT_SHEET]
+    values = {row[0].value: row[1].value for row in about.iter_rows()}
+
+    assert values["Source files"] == "a.xml\nb.xml"
 
 
 def test_refuses_empty_report(three_day_datalog):
     with pytest.raises(ValueError, match="No readings"):
-        build_workbook(three_day_datalog, [], "datalog.xml")
+        build_workbook(three_day_datalog, [], ["datalog.xml"])

@@ -68,11 +68,13 @@ class Reading:
 
 @dataclass
 class Datalog:
-    """Everything read from one export file."""
+    """Everything read from one export file (or several, once merged)."""
 
     device_info: dict[str, str] = field(default_factory=dict)
     readings: list[Reading] = field(default_factory=list)
     skipped_entries: int = 0
+    # Readings dropped by merge_datalogs because another file had the same timestamp.
+    duplicate_readings: int = 0
 
 
 def parse_timestamp(text: str) -> datetime:

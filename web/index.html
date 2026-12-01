@@ -24,19 +24,31 @@
       <h1 class="nfv-headline"><b>Water report.</b> Daily chlorine and flow.</h1>
       <hr class="nfv-rule">
       <p class="lead">
-        Turn a datalog from the CL17sc chlorine analyzer into an Excel report with one row per day
+        Turn datalogs from the CL17sc chlorine analyzer into Excel reports with one row per day
         and charts for free chlorine and flow rate.
       </p>
 
       <form id="report-form" novalidate>
         <section class="step">
-          <h2><span class="step-number">1</span> Choose the datalog</h2>
+          <h2><span class="step-number">1</span> Choose the datalogs</h2>
           <label class="dropzone" id="dropzone" for="datalog">
-            <input id="datalog" name="datalog" type="file" accept=".xml,text/xml,application/xml">
+            <input id="datalog" name="datalog" type="file" multiple
+                   accept=".xml,text/xml,application/xml">
             <span class="dropzone-text">
-              Drag the <strong>.xml</strong> file here, or <span class="link-text">browse</span>
+              Drag one or more <strong>.xml</strong> files here, or
+              <span class="link-text">browse</span>
             </span>
-            <span class="file-name" id="file-name" hidden></span>
+          </label>
+          <ul class="file-list" id="file-list" aria-label="Chosen datalogs" hidden></ul>
+          <label class="checkbox" id="merge-option" hidden>
+            <input type="checkbox" id="merge" name="merge">
+            <span>
+              <strong>Combine into one spreadsheet</strong>
+              <span class="hint">
+                Readings that appear in more than one file are counted once. Leave this unchecked
+                to get a separate spreadsheet for each file.
+              </span>
+            </span>
           </label>
         </section>
 
@@ -54,23 +66,26 @@
         </section>
 
         <section class="step">
-          <h2><span class="step-number">3</span> Create the report</h2>
+          <h2><span class="step-number">3</span> Create the reports</h2>
           <button type="submit" id="convert" disabled>Create report</button>
           <p class="status" id="status" role="status" aria-live="polite">Getting the converter ready…</p>
         </section>
       </form>
 
       <section class="result" id="result" hidden aria-labelledby="result-heading">
-        <h2 id="result-heading">Report ready</h2>
-        <p id="result-summary"></p>
-        <p class="warning" id="result-warning" hidden></p>
-        <a class="button-secondary" id="download-again" href="#" download>Download again</a>
+        <h2 id="result-heading">Reports ready</h2>
+        <p class="hint" id="download-hint" hidden>
+          If your browser asks, allow this site to download multiple files. You can also
+          download each report from the list below.
+        </p>
+        <ul class="report-list" id="report-list"></ul>
+        <ul class="error-list" id="error-list" hidden></ul>
       </section>
 
       <aside class="privacy">
-        <h2>Your file stays on this computer</h2>
+        <h2>Your files stay on this computer</h2>
         <p>
-          The report is made inside your web browser. The datalog is not uploaded or stored
+          Reports are made inside your web browser. The datalogs are not uploaded or stored
           anywhere.
         </p>
       </aside>

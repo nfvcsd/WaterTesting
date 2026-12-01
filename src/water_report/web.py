@@ -1,64 +1,129 @@
 """Entry point for the browser converter (runs under Pyodide on GitHub Pages).
 
-The page's web worker writes the chosen XML file into Pyodide's in-memory
-filesystem, calls :func:`convert`, then reads the workbook back out and hands
-it to the browser as a download. Nothing leaves the user's computer.
+The page's web worker writes the chosen XML files into Pyodide's in-memory
+filesystem, calls :func:`convert_files`, then reads each workbook back out and
+hands it to the browser as a download. Nothing leaves the user's computer.
 
-Results are returned as JSON so the JavaScript side never has to unpack
+Requests and results are JSON so the JavaScript side never has to unpack
 Python objects or tracebacks.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from water_report.excel import build_workbook, report_filename
-from water_report.parse import read_datalog
-from water_report.summarize import summarize_by_day
+from water_report.merge import DifferentAnalyzersError, merge_datalogs
+from water_report.parse import Datalog, read_datalog
+from water_report.report import Report, make_report, unique_filenames
 
 NOT_A_DATALOG = (
     "This doesn't look like a CL17sc datalog. Choose the .xml file exported from the analyzer."
 )
+NO_READINGS = "This datalog has no readings in it."
+NOT_COMBINED_BAD_FILES = (
+    "Nothing was combined because some files couldn't be read. "
+    "Remove them, or uncheck “Combine”, and try again."
+)
+NOT_COMBINED_DIFFERENT_ANALYZERS = (
+    "{error} They weren't combined so the report doesn't mix sites. "
+    "Uncheck “Combine” to make a separate report for each."
+)
 
 
-def convert(
-    xml_path: str,
-    source_name: str,
-    output_path: str,
-    min_chlorine: float | None = None,
-) -> str:
-    """Build a report from ``xml_path`` and save it to ``output_path``.
+@dataclass(frozen=True)
+class SourceFile:
+    path: Path
+    name: str
 
-    Returns a JSON object: ``{"ok": true, "filename": ..., ...}`` on success,
-    or ``{"ok": false, "error": "<message for the user>"}``.
+
+def convert_files(request_json: str) -> str:
+    """Build reports for the files in a JSON request and save them.
+
+    Request::
+
+        {"files": [{"path": "/tmp/in/0.xml", "name": "a.xml"}, ...],
+         "merge": false, "min_chlorine": 0.3, "output_dir": "/tmp/out"}
+
+    Response::
+
+        {"reports": [{"filename": ..., "path": ..., "sources": [...], "days": ...}],
+         "errors": [{"source": "a.xml" or null, "message": "..."}]}
+
+    Without "merge", each readable file gets its own report and unreadable
+    files are listed in "errors". With "merge", all files go into one report,
+    or none if any file can't be read or they come from different analyzers.
     """
+    request = json.loads(request_json)
+    files = [SourceFile(Path(f["path"]), f["name"]) for f in request["files"]]
+    output_dir = Path(request["output_dir"])
+    min_chlorine = request.get("min_chlorine")
+
+    datalogs, errors = _read_all(files)
+    if request.get("merge"):
+        reports = _merged_report(datalogs, errors, min_chlorine)
+    else:
+        reports = [make_report(datalog, [name], min_chlorine) for name, datalog in datalogs]
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    results = []
+    for report, filename in zip(
+        reports, unique_filenames([r.filename for r in reports]), strict=True
+    ):
+        path = output_dir / filename
+        report.workbook.save(path)
+        results.append(_describe(report, filename, path))
+
+    return json.dumps({"reports": results, "errors": errors})
+
+
+def _read_all(files: list[SourceFile]) -> tuple[list[tuple[str, Datalog]], list[dict]]:
+    datalogs, errors = [], []
+    for file in files:
+        try:
+            datalog = read_datalog(file.path)
+        except (ParseError, ValueError):
+            errors.append(_error(NOT_A_DATALOG, file.name))
+            continue
+        if datalog.readings:
+            datalogs.append((file.name, datalog))
+        else:
+            errors.append(_error(NO_READINGS, file.name))
+    return datalogs, errors
+
+
+def _merged_report(
+    datalogs: list[tuple[str, Datalog]],
+    errors: list[dict],
+    min_chlorine: float | None,
+) -> list[Report]:
+    """The one combined report, or none (with the reason added to ``errors``)."""
+    if errors:
+        errors.append(_error(NOT_COMBINED_BAD_FILES))
+        return []
     try:
-        datalog = read_datalog(Path(xml_path))
-    except (ParseError, ValueError):
-        return _failure(NOT_A_DATALOG)
-    if not datalog.readings:
-        return _failure("This datalog has no readings in it.")
-
-    summaries = summarize_by_day(datalog.readings, min_chlorine=min_chlorine)
-    build_workbook(datalog, summaries, source_name, min_chlorine).save(output_path)
-
-    return json.dumps(
-        {
-            "ok": True,
-            "filename": report_filename(datalog),
-            "days": len(summaries),
-            "readings": len(datalog.readings),
-            "skipped": datalog.skipped_entries,
-            "low_days": [
-                summary.day.strftime("%m/%d/%Y")
-                for summary in summaries
-                if summary.chlorine_below_minimum
-            ],
-        }
-    )
+        merged = merge_datalogs([datalog for _, datalog in datalogs])
+    except DifferentAnalyzersError as error:
+        errors.append(_error(NOT_COMBINED_DIFFERENT_ANALYZERS.format(error=error)))
+        return []
+    return [make_report(merged, [name for name, _ in datalogs], min_chlorine)]
 
 
-def _failure(message: str) -> str:
-    return json.dumps({"ok": False, "error": message})
+def _describe(report: Report, filename: str, path: Path) -> dict:
+    return {
+        "filename": filename,
+        "path": str(path),
+        "sources": list(report.sources),
+        "days": len(report.summaries),
+        "days_without_readings": report.days_without_readings,
+        "readings": len(report.datalog.readings),
+        "skipped": report.datalog.skipped_entries,
+        "duplicates": report.datalog.duplicate_readings,
+        "low_days": [day.strftime("%m/%d/%Y") for day in report.low_days],
+    }
+
+
+def _error(message: str, source: str | None = None) -> dict:
+    return {"source": source, "message": message}

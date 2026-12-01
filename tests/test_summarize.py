@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from water_report.parse import Reading
-from water_report.summarize import summarize_by_day
+from water_report.summarize import days_without_readings, summarize_by_day
 
 
 def reading(timestamp: str, chlorine: float | None, flow: float | None) -> Reading:
@@ -47,3 +47,16 @@ def test_counts_readings_below_minimum_only_when_requested():
 
     assert without_minimum[0].chlorine_below_minimum is None
     assert [s.chlorine_below_minimum for s in with_minimum] == [1, 0]
+
+
+def test_days_without_readings_counts_gaps_inside_the_range():
+    summaries = summarize_by_day(
+        [
+            reading("2024-01-01 08:00", 0.4, 180),
+            reading("2024-01-04 08:00", 0.4, 180),
+            reading("2024-01-05 08:00", 0.4, 180),
+        ]
+    )
+
+    assert days_without_readings(summaries) == 2  # Jan 2 and 3
+    assert days_without_readings([]) == 0
